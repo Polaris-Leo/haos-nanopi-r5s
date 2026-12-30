@@ -1,0 +1,52 @@
+# Only the patched R5S control tree may start this test image.
+fdt addr ${fdtcontroladdr} || exit 1
+fdt get value model / compatible 0 || exit 1
+test "${model}" = "friendlyarm,nanopi-r5s" || exit 1
+fdt get value card /aliases mmc1 || exit 1
+test "${card}" = "/mmc@fe2b0000" || exit 1
+fdt get value internal /mmc@fe310000 status || exit 1
+test "${internal}" = "disabled" || exit 1
+mmc dev 1 || exit 1
+part uuid mmc 1:2 id || exit 1
+test "${id}" = "b3dd0952-733c-4c88-8cba-cab9b8b4377f" || exit 1
+part uuid mmc 1:7 id || exit 1
+test "${id}" = "c2122a3a-3539-4fe2-ad69-52f9cd66622e" || exit 1
+part start mmc 1 hassos-bootstate state || exit 1
+test "${state}" = "128000" || exit 1
+part size mmc 1 7 blocks || exit 1
+test "${blocks}" = "4000" || exit 1
+part start mmc 1 7 start7 || exit 1
+test "${start7}" = "${state}" || exit 1
+fatload mmc 1:2 ${fdt_addr_r} rk3568-nanopi-r5s.dtb || exit 1
+fdt addr ${fdt_addr_r} || exit 1
+fdt get value model / compatible 0 || exit 1
+test "${model}" = "friendlyarm,nanopi-r5s" || exit 1
+fdt get value internal /mmc@fe310000 status || exit 1
+test "${internal}" = "disabled" || exit 1
+mmc read ${ramdisk_addr_r} 128000 40 || exit 1
+env import -c ${ramdisk_addr_r} 8000 BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT MACHINE_ID || exit 1
+setenv first
+if test -z "${MACHINE_ID}"; then setenv first systemd.condition-first-boot=true; fi
+for slot in ${BOOT_ORDER}; do
+    setenv kernel
+    if test "${slot}" = A && test "${BOOT_A_LEFT}" -gt 0; then
+        setexpr BOOT_A_LEFT ${BOOT_A_LEFT} - 1 || exit 1
+        setenv kernel 3
+        setenv rootid 8d3d53e3-6d49-4c38-8349-aff6859e82fd
+    elif test "${slot}" = B && test "${BOOT_B_LEFT}" -gt 0; then
+        setexpr BOOT_B_LEFT ${BOOT_B_LEFT} - 1 || exit 1
+        setenv kernel 5
+        setenv rootid a3ec664e-32ce-4665-95ea-7ae90ce9aa20
+    fi
+    if test -n "${kernel}"; then
+        env export -c -s 0x8000 ${ramdisk_addr_r} BOOT_ORDER BOOT_A_LEFT BOOT_B_LEFT MACHINE_ID || exit 1
+        mmc write ${ramdisk_addr_r} 128000 40 || exit 1
+        echo "NanoPi R5S SD slot ${slot}"
+        if load mmc 1:${kernel} ${kernel_addr_r} Image; then
+            setenv bootargs "console=ttyS2,1500000n8 root=PARTUUID=${rootid} rootfstype=erofs ro rootwait rauc.slot=${slot} zram.enabled=1 zram.num_devices=3 systemd.machine_id=${MACHINE_ID} fsck.repair=yes ${first}"
+            booti ${kernel_addr_r} - ${fdt_addr_r}
+        fi
+    fi
+done
+echo "No usable slot. Stopped at serial console."
+exit 1

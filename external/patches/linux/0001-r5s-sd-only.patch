@@ -1,0 +1,15 @@
+--- a/arch/arm64/boot/dts/rockchip/rk3568-nanopi-r5s.dts
++++ b/arch/arm64/boot/dts/rockchip/rk3568-nanopi-r5s.dts
+@@ -161,3 +161,12 @@
+ 		};
+ 	};
+ };
++
++/* Isolate internal storage during removable-media qualification. */
++&sdhci {
++	status = "disabled";
++};
++
++&pcie3x2 {
++	status = "disabled";
++};

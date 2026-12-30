@@ -1,0 +1,73 @@
+name: R5S SD test image
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: r5s-build
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.event.repository.visibility == 'public' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify rootful Docker and a temporary loop mount
+        run: |
+          set -euo pipefail
+          docker version
+          sudo modprobe loop
+          docker run --rm --privileged ubuntu:24.04 bash -euc '
+            test -c /dev/loop-control
+            truncate -s 32M /tmp/probe.ext4
+            mkfs.ext4 -q -F /tmp/probe.ext4
+            mount -o loop /tmp/probe.ext4 /mnt
+            trap "umount /mnt" EXIT
+            echo ok >/mnt/check
+            grep -qx ok /mnt/check
+          '
+      - name: Prepare temporary hosted runner storage
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          df -h / /mnt
+          sudo rm -rf /usr/local/lib/android/sdk/ndk /opt/hostedtoolcache/CodeQL /usr/share/dotnet /usr/local/.ghcup
+          sudo install -d -o "$(id -u)" -g "$(id -g)" /mnt/r5s-cache /mnt/r5s-output
+          mkdir cache output
+          sudo mount --bind /mnt/r5s-cache cache
+          sudo mount --bind /mnt/r5s-output output
+          df -h cache output
+      - name: Verify source and boot policy
+        run: |
+          make init
+          make check
+          bash tests/boot.sh
+          bash tests/metadata.sh
+      - name: Build NanoPi R5S only
+        run: |
+          set -eo pipefail
+          make container 2>&1 | tee "$RUNNER_TEMP/r5s.log" | grep --line-buffered -E '^>>>|[Ee]rror|[Ff]ailed|[Nn]o space left|WARNING' || {
+            tail -100 "$RUNNER_TEMP/r5s.log"
+            exit 1
+          }
+      - name: Verify image
+        working-directory: output/images
+        run: |
+          set -eu
+          sha256sum -c SHA256SUMS
+          image=haos_nanopi-r5s-19.0.rc1.img.xz
+          test -s "$image"
+          xz -t "$image"
+          sha256sum "$image" | tee "$image.sha256" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: haos-nanopi-r5s-sd
+          path: |
+            output/images/haos_nanopi-r5s-19.0.rc1.img.xz
+            output/images/haos_nanopi-r5s-19.0.rc1.img.xz.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1

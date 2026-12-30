@@ -1,0 +1,24 @@
+--- a/arch/arm/dts/rk3568-nanopi-r5s-u-boot.dtsi
++++ b/arch/arm/dts/rk3568-nanopi-r5s-u-boot.dtsi
+@@ -24,3 +24,21 @@
+ 	/delete-property/ regulator-always-on;
+ 	/delete-property/ regulator-boot-on;
+ };
++
++/ {
++	config {
++		bootdelay = <5>;
++	};
++	chosen {
++		u-boot,spl-boot-order = &sdmmc0;
++	};
++};
++
++/* Isolate internal storage during removable-media qualification. */
++&sdhci {
++	status = "disabled";
++};
++
++&pcie3x2 {
++	status = "disabled";
++};
